@@ -349,12 +349,17 @@ function makeItem(day, start, end, hall, raw) {
   const pin = pinOf(raw);
   // время после места («📍Dzintari Hall — 21:00-23:00») точнее объединённых ячеек
   if (pin && pin.time) { const t = explicitTime(pin.time.replace('–', '-')); if (t && t.s === start) end = t.e; }
-  const lines = (pin ? pin.text : raw).split('\n').map(s => s.trim()).filter(Boolean);
+  let body = pin ? pin.text : raw;
+  // абзац после пустой строки («…\n\nОдеваемся тепло - …») — примечание, если это не список имён
+  const para = body.match(/\n\s*\n([\s\S]+)$/);
+  const tail = para && para[1].trim() && !isName(para[1].trim()) ? para[1].trim().replace(/\s*\n\s*/g, ' ') : '';
+  if (tail) body = body.slice(0, para.index);
+  const lines = body.split('\n').map(s => s.trim()).filter(Boolean);
   let speaker = '', title = '', note = '', sub = '';
   // строки-комментарии (например «Выход Шаббата в 17:01») показываем мелко под названием
   const cmts = lines.filter(l => COMMENT_RE.test(l));
   const notes = lines.filter(l => /^\(.*\)$/.test(l));
-  note = notes.map(l => l.slice(1, -1)).join(' ');
+  note = [...notes.map(l => l.slice(1, -1)), tail].filter(Boolean).join(' ');
   const rest = lines.filter(l => !notes.includes(l) && !cmts.includes(l));
   if (rest.length > 1) {
     if (isName(rest[0]) && !isName(rest[1])) { speaker = rest[0]; title = rest.slice(1).map(cleanTitle).join(' '); }
