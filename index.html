@@ -620,16 +620,17 @@ function parseTracks(rows, adultDays, sp) {
         const s = ex ? ex.s : ld ? +ld[1] * 60 + +ld[2] : pt ? ptMin : rowS;
         if (s === null) continue;
         if (ex) text = stripTime(text, ex.str);
-        if (pt) {
+        if (pt) text = text.slice(pt[0].length);
+        if (pt && /отбой|laila\s*tov/i.test(text)) {
           // «Laila Tov - Отбой - участники …» → заголовок «Laila Tov — Отбой», остальное второй строкой
-          text = text.slice(pt[0].length).replace(/^(.*?отбой)\s*[-–—]\s*/i, (x, h) => h.replace(/\s*[-–—]\s*/g, ' — ') + '\n');
+          text = text.replace(/^(.*?отбой)\s*[-–—]\s*/i, (x, h) => h.replace(/\s*[-–—]\s*/g, ' — ') + '\n');
           t.pending.push({ day, s, e: s, rowE: s, text, col: c, place: '', cap: null, fam, point: true });
           continue;
         }
         // взрослая сессия, на которую идёт трек
         let best = null, bs = 0;
         day.items.forEach(it => { if (it.start <= s && s < it.end) { const v = sim(text, it.raw); if (v > bs) { bs = v; best = it; } } });
-        if (best && bs >= 0.5) { t.refs.add(best); if (fam && !t.refColor.has(best)) t.refColor.set(best, fam); continue; }
+        if (best && bs >= 0.5 && !pt) { t.refs.add(best); if (fam && !t.refColor.has(best)) t.refColor.set(best, fam); continue; }
         if (JOIN_RE.test(text)) { t.join.push({ day, s, e: ex ? ex.e : (rowE || s + 90), fam }); continue; }
         let e = ex ? ex.e : null, cap = null;
         if (e === null && sp && !ex) {
@@ -653,7 +654,7 @@ function parseTracks(rows, adultDays, sp) {
         const pm = pp ? null : text.match(/\(([A-ZĀ-Ž][A-ZĀ-Ž&\s]{3,})\)/);
         if (pp) place = pp.place;
         else if (pm && !/^(ENG|RUS|LAT)$/.test(pm[1].trim())) { place = titleCase(pm[1].trim()); text = text.replace(pm[0], '').trim(); }
-        else if (subName && !hallCol && !LEAD_RE.test(text)) place = '#' + titleCase(subName);
+        else if (subName && !hallCol && !LEAD_RE.test(text) && !pt) place = '#' + titleCase(subName);
         t.pending.push({ day, s, e, rowE, text, col: c, place, cap, fam });
       }
     });
@@ -708,6 +709,9 @@ function parseTracks(rows, adultDays, sp) {
         if (j.fam) t.refColor.set(b, j.fam);
         d.items.forEach(it => { if (it.hall && it.start < j.e && it.end > j.s) set.add(it); });
       });
+      // у трека своё время еды («(8:00) Завтрак») — общую еду того же вида не показываем
+      const mealOf = x => ((x.raw.match(BREAK_RE) || [])[1] || '').toLowerCase();
+      set.forEach(it => { if (it.brk && mealOf(it) && own.some(o => mealOf(o) === mealOf(it) && o.start < it.end && o.end >= it.start)) set.delete(it); });
       // общее событие (кроме еды) не показываем, если у трека в это время своя программа и он на него не идёт
       set.forEach(it => { if (it.common && !it.brk && !it.everyone && !t.refs.has(it) && own.some(o => o.start < it.end && o.end > it.start)) set.delete(it); });
       if (t.hasHalls) {
