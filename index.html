@@ -264,6 +264,8 @@ const TIME_RE = /^\s*(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})/;
 const DAY_RE = /(пятн|субб|шаб|воскр|понед|вторн|сред|четв)[^\d]{0,12}(\d{1,2})[.\/](\d{1,2})/i;
 const BREAK_RE = /^(завтрак|обед|ужин|coffee|кофе)/i;
 const COMMENT_RE = /^выход\s+шабб?ат/i;
+// «(23:45) Laila Tov - Отбой - …»: одно время в скобках в начале ячейки — момент, а не промежуток
+const POINT_RE = /^\s*\((\d{1,2})[:.](\d{2})\)\s*/;
 const LEAD_RE = /^\s*(?:в|с|c)\s+(\d{1,2})[:.](\d{2})(?:\s*[-–—]\s*(\d{1,2})[:.](\d{2}))?\s*[-–—:]\s*/i;
 // «📍Место» в ячейке: место проведения. Возвращает место, время после тире и текст без метки
 function pinOf(raw) {
@@ -613,9 +615,17 @@ function parseTracks(rows, adultDays, sp) {
         const fam = sp ? colorFamily(sp.bg[i + ':' + c]) : null;
         const ex = explicitTime(text);
         const ld = ex ? null : text.match(LEAD_RE); // «В 9:45 - …»: время из текста
-        const s = ex ? ex.s : ld ? +ld[1] * 60 + +ld[2] : rowS;
+        const pt = ex || ld ? null : text.match(POINT_RE);
+        const ptMin = pt ? (+pt[1] < 6 ? 1440 : 0) + +pt[1] * 60 + +pt[2] : null; // 00:30 — это ночь того же дня
+        const s = ex ? ex.s : ld ? +ld[1] * 60 + +ld[2] : pt ? ptMin : rowS;
         if (s === null) continue;
         if (ex) text = stripTime(text, ex.str);
+        if (pt) {
+          // «Laila Tov - Отбой - участники …» → заголовок «Laila Tov — Отбой», остальное второй строкой
+          text = text.slice(pt[0].length).replace(/^(.*?отбой)\s*[-–—]\s*/i, (x, h) => h.replace(/\s*[-–—]\s*/g, ' — ') + '\n');
+          t.pending.push({ day, s, e: s, rowE: s, text, col: c, place: '', cap: null, fam, point: true });
+          continue;
+        }
         // взрослая сессия, на которую идёт трек
         let best = null, bs = 0;
         day.items.forEach(it => { if (it.start <= s && s < it.end) { const v = sim(text, it.raw); if (v > bs) { bs = v; best = it; } } });
@@ -1000,7 +1010,7 @@ function slotHTML(s, now) {
   const a = s.day.num * 1440 + s.start, b = s.day.num * 1440 + s.end;
   const live = now.abs >= a && now.abs < b, past = now.abs >= b;
   const ends = [...new Set(s.items.map(x => x.end))];
-  return `<section class="slot${past ? ' past' : ''}" id="s-${s.day.num}-${s.start}"><div class="slot-time"><b>${fmt(s.start)}</b>${ends.length === 1 ? `<span>${fmt(ends[0])}</span>` : ''}${live ? '<span class="live">сейчас</span>' : ''}</div><div class="items${s.items.filter(x => !x.common).length > 1 ? ' multi' : ''}">${s.items.map(it => card(it, now)).join('')}</div></section>`;
+  return `<section class="slot${past ? ' past' : ''}" id="s-${s.day.num}-${s.start}"><div class="slot-time"><b>${fmt(s.start)}</b>${ends.length === 1 && ends[0] !== s.start ? `<span>${fmt(ends[0])}</span>` : ''}${live ? '<span class="live">сейчас</span>' : ''}</div><div class="items${s.items.filter(x => !x.common).length > 1 ? ' multi' : ''}">${s.items.map(it => card(it, now)).join('')}</div></section>`;
 }
 function renderList() {
   const now = nowInfo(); const el = $('#list');
@@ -1042,7 +1052,7 @@ function renderNow() {
   // показываем блок только во время Гибуша (или за 3 часа до начала)
   if (!all.length || (!live.length && (nextStart === null || nextStart - now.abs > 180))) { el.innerHTML = ''; return; }
   const next = nextStart !== null && nextStart - now.abs <= 180 ? upcoming.filter(it => absStart(it) === nextStart) : [];
-  const row = (it, showEnd) => `<button class="nowitem" data-go="${it.day.num}-${it.start}">${elsewhere(it) ? `<span class="place" style="color:var(--red)">${esc(it.place)}</span>` : it.hall ? hallLabel(it.hall) : it.own && !it.common ? `<span class="place">${esc(it.place || tagFor(it) || trackName())}</span>` : it.place ? `<span class="place">${esc(it.place)}</span>` : '<span class="hl" style="color:var(--muted)">Для всех</span>'}<span class="t">${esc(it.title)}</span><span class="s">${tagFor(it) && (it.hall || it.place) ? esc(tagFor(it)) + ' · ' : ''}${markFor(it) ? markFor(it) + ' ' : ''}${it.speaker ? esc(it.speaker) + ' · ' : ''}<span class="tm">${showEnd ? 'до ' + fmt(it.end) : fmt(it.start) + '–' + fmt(it.end)}</span></span></button>`;
+  const row = (it, showEnd) => `<button class="nowitem" data-go="${it.day.num}-${it.start}">${elsewhere(it) ? `<span class="place" style="color:var(--red)">${esc(it.place)}</span>` : it.hall ? hallLabel(it.hall) : it.own && !it.common ? `<span class="place">${esc(it.place || tagFor(it) || trackName())}</span>` : it.place ? `<span class="place">${esc(it.place)}</span>` : '<span class="hl" style="color:var(--muted)">Для всех</span>'}<span class="t">${esc(it.title)}</span><span class="s">${tagFor(it) && (it.hall || it.place) ? esc(tagFor(it)) + ' · ' : ''}${markFor(it) ? markFor(it) + ' ' : ''}${it.speaker ? esc(it.speaker) + ' · ' : ''}<span class="tm">${showEnd ? 'до ' + fmt(it.end) : it.end === it.start ? 'в ' + fmt(it.start) : fmt(it.start) + '–' + fmt(it.end)}</span></span></button>`;
   let html = '<div class="nowgrid">';
   if (live.length) html += `<div class="nowbox"><div class="nowhead"><span class="pulse"></span>Сейчас идёт</div>${live.map(it => row(it, true)).join('')}</div>`;
   if (next.length) {
