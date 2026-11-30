@@ -957,7 +957,7 @@ function renderStatus() {
 }
 function renderNews() {
   const el = $('#news'); const list = activeNews();
-  if (!list.length) { el.innerHTML = ''; return; }
+  if (!list.length) { el.innerHTML = ''; showPopup(); return; } // и закрываем окно, если объявлений больше нет
   const seen = new Set(store('gib-seen') || []);
   const show = state.allNews ? list : list.slice(0, 2);
   el.innerHTML = show.map(n => {
